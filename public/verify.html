@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>0TRACE | Verify Account</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        .auth-card { max-width: 440px; }
+        .resend-container {
+            margin-top: 20px;
+            text-align: center;
+            font-size: 0.9rem;
+            color: var(--text-dim);
+        }
+        #resend-btn {
+            background: none; border: none;
+            color: var(--accent-primary);
+            font-weight: 600; cursor: pointer;
+            padding: 0; margin-left: 5px;
+            text-decoration: underline;
+            font-size: 0.9rem;
+            transition: color 0.3s;
+        }
+        #resend-btn:disabled { color: #666; cursor: not-allowed; text-decoration: none; }
+        #timer-msg { margin-top: 6px; font-size: 0.85rem; color: var(--text-dim); }
+        #timer-display { font-weight: 700; color: var(--accent-primary); }
+    </style>
+</head>
+<body>
+    <div class="background-aura"></div>
+
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="brand-logo" style="font-size:1.6rem; margin-bottom:20px;">0TRACE</div>
+            <h2>Verify Identity</h2>
+            <p>Enter the 6-digit code sent to your email.</p>
+
+            <form id="verify-form" class="auth-form">
+                <input type="text" id="otp" placeholder="• • • • • •" class="cyber-input"
+                    required maxlength="6" inputmode="numeric" pattern="\d{6}"
+                    style="text-align:center; font-size:1.8rem; letter-spacing:12px; padding:16px;">
+
+                <div id="error-box"   class="error-msg"></div>
+                <div id="success-box" class="success-msg"></div>
+
+                <button type="submit" id="submit-btn" class="cyber-btn" style="margin-top:6px;">VERIFY</button>
+            </form>
+
+            <div class="resend-container">
+                Didn't get the code?
+                <button id="resend-btn" disabled>Resend</button>
+                <div id="timer-msg">Wait <span id="timer-display">60</span>s to resend</div>
+            </div>
+
+            <div style="margin-top:20px; text-align:center; display:none;" id="login-link-wrap">
+                <a href="login.html" class="cyber-btn"
+                    style="text-decoration:none; display:inline-block; padding:12px 24px; background:var(--accent-secondary);">
+                    PROCEED TO LOGIN →
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── Resend Timer ──────────────────────────────────────────────
+        let timeLeft  = 60;
+        const resendBtn    = document.getElementById('resend-btn');
+        const timerDisplay = document.getElementById('timer-display');
+        const timerMsg     = document.getElementById('timer-msg');
+        let timerId;
+
+        function startTimer() {
+            timeLeft = 60;
+            resendBtn.disabled = true;
+            timerMsg.style.display = 'block';
+            timerDisplay.innerText = timeLeft;
+
+            clearInterval(timerId);
+            timerId = setInterval(() => {
+                timeLeft--;
+                timerDisplay.innerText = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(timerId);
+                    resendBtn.disabled     = false;
+                    timerMsg.style.display = 'none';
+                }
+            }, 1000);
+        }
+
+        startTimer();
+
+        // ── Verify OTP ────────────────────────────────────────────────
+        document.getElementById('verify-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const otp       = document.getElementById('otp').value.trim();
+            const email     = localStorage.getItem('0TRACE_VERIFY_EMAIL');
+            const errorBox  = document.getElementById('error-box');
+            const successBox= document.getElementById('success-box');
+            const submitBtn = document.getElementById('submit-btn');
+
+            if (!email) {
+                errorBox.innerText     = 'Session expired. Please sign up again.';
+                errorBox.style.display = 'block';
+                return;
+            }
+
+            errorBox.style.display  = 'none';
+            successBox.style.display= 'none';
+            submitBtn.innerText     = 'VERIFYING...';
+            submitBtn.disabled      = true;
+
+            try {
+                const res  = await fetch('/api/auth/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, otp })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    successBox.innerText      = '✓ Email verified! You can now login.';
+                    successBox.style.display  = 'block';
+                    document.getElementById('verify-form').style.display = 'none';
+                    document.getElementById('resend-btn').parentElement.style.display = 'none';
+                    document.getElementById('login-link-wrap').style.display = 'block';
+                    clearInterval(timerId);
+                    localStorage.removeItem('0TRACE_VERIFY_EMAIL');
+                } else {
+                    errorBox.innerText     = data.message || 'Verification failed.';
+                    errorBox.style.display = 'block';
+                    submitBtn.innerText    = 'VERIFY';
+                    submitBtn.disabled     = false;
+                }
+            } catch (err) {
+                errorBox.innerText     = 'Connection error.';
+                errorBox.style.display = 'block';
+                submitBtn.innerText    = 'VERIFY';
+                submitBtn.disabled     = false;
+            }
+        });
+
+        // ── Resend OTP ────────────────────────────────────────────────
+        resendBtn.addEventListener('click', async () => {
+            const email      = localStorage.getItem('0TRACE_VERIFY_EMAIL');
+            const errorBox   = document.getElementById('error-box');
+            const successBox = document.getElementById('success-box');
+
+            if (!email) {
+                errorBox.innerText     = 'Session expired. Please sign up again.';
+                errorBox.style.display = 'block';
+                return;
+            }
+
+            resendBtn.disabled = true;
+
+            try {
+                const res  = await fetch('/api/auth/resend-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    successBox.innerText      = data.message;
+                    successBox.style.display  = 'block';
+                    errorBox.style.display    = 'none';
+                    startTimer();
+                } else {
+                    errorBox.innerText     = data.message || 'Could not resend code.';
+                    errorBox.style.display = 'block';
+                    resendBtn.disabled     = false;
+                }
+            } catch (err) {
+                errorBox.innerText     = 'Connection error.';
+                errorBox.style.display = 'block';
+                resendBtn.disabled     = false;
+            }
+        });
+    </script>
+</body>
+</html>

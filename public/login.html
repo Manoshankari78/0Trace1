@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>0TRACE | Secure Login</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="background-aura"></div>
+
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="brand-logo" style="font-size:1.6rem; margin-bottom:20px;">0TRACE</div>
+            <h2>Secure Login</h2>
+            <p>Access your encrypted portal.</p>
+
+            <form id="login-form" class="auth-form">
+                <input type="email" id="email" placeholder="Email Address" class="cyber-input" required autocomplete="email">
+
+                <div class="password-field">
+                    <input type="password" id="password" placeholder="Password" class="cyber-input" required autocomplete="current-password">
+                    <span class="eye-icon" onclick="togglePassword('password')">👁</span>
+                </div>
+
+                <div id="error-box" class="error-msg"></div>
+
+                <div style="text-align:right; margin-top:-8px;">
+                    <a href="forgot-password.html"
+                       style="color:var(--text-dim); font-size:0.85rem; text-decoration:none; transition:color 0.3s;"
+                       onmouseover="this.style.color='var(--accent-primary)'"
+                       onmouseout="this.style.color='var(--text-dim)'">Forgot Password?</a>
+                </div>
+
+                <button type="submit" id="submit-btn" class="cyber-btn" style="margin-top:6px;">SIGN IN</button>
+            </form>
+
+            <div class="auth-link">
+                New to 0TRACE? <a href="signup.html">Create Account</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // If already logged in, skip to app
+        if (localStorage.getItem('0TRACE_TOKEN')) {
+            window.location.href = 'index.html';
+        }
+
+        let isUnverified = false;
+
+        function togglePassword(id) {
+            const input = document.getElementById(id);
+            input.type = input.type === 'password' ? 'text' : 'password';
+        }
+
+        // Reset state if user types new credentials
+        ['email', 'password'].forEach(id => {
+            document.getElementById(id).addEventListener('input', () => {
+                if (isUnverified) {
+                    isUnverified = false;
+                    document.getElementById('submit-btn').innerText = 'SIGN IN';
+                }
+            });
+        });
+
+        document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            if (isUnverified) {
+                window.location.href = 'verify.html';
+                return;
+            }
+
+            const email     = document.getElementById('email').value.trim();
+            const password  = document.getElementById('password').value;
+            const errorBox  = document.getElementById('error-box');
+            const submitBtn = document.getElementById('submit-btn');
+
+            errorBox.style.display = 'none';
+            submitBtn.innerText  = 'SIGNING IN...';
+            submitBtn.disabled   = true;
+
+            try {
+                const res  = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    localStorage.setItem('0TRACE_TOKEN',    data.token);
+                    localStorage.setItem('0TRACE_USERNAME', data.username);
+                    window.location.href = 'index.html';
+                } else {
+                    errorBox.innerText      = data.message || 'Login failed.';
+                    errorBox.style.display  = 'block';
+                    submitBtn.innerText     = 'SIGN IN';
+                    submitBtn.disabled      = false;
+
+                    // Account not verified — offer to redirect
+                    if (data.isVerified === false) {
+                        isUnverified = true;
+                        localStorage.setItem('0TRACE_VERIFY_EMAIL', email);
+                        submitBtn.innerText = 'GO TO VERIFICATION →';
+                        submitBtn.disabled  = false;
+                    }
+                }
+            } catch (err) {
+                errorBox.innerText     = 'Connection error. Is the server running?';
+                errorBox.style.display = 'block';
+                submitBtn.innerText    = 'SIGN IN';
+                submitBtn.disabled     = false;
+            }
+        });
+    </script>
+</body>
+</html>

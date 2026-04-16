@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>0TRACE | Secure Chat</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <button id="theme-toggle" title="Toggle Theme">🌙</button>
+    <div class="background-aura"></div>
+
+    <div class="container">
+        <!-- ── Sidebar ── -->
+        <aside class="sidebar">
+            <div class="brand-logo">0TRACE</div>
+
+            <div class="section">
+                <h3>Identity</h3>
+                <div id="my-info" style="font-size:0.85rem; color: var(--text-dim);">
+                    Initializing Cryptography...
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Establish Link</h3>
+                <div style="display:flex; gap:5px;">
+                    <input type="text" id="contact-code-input" placeholder="Enter Contact Code"
+                        class="cyber-input" style="padding:10px; font-size:0.85rem;" autocomplete="off">
+                    <button id="add-contact-btn" class="cyber-btn" style="width:auto; padding:10px 14px;">JOIN</button>
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Active Contacts</h3>
+                <ul id="user-list">
+                    <!-- Peers injected by JS -->
+                </ul>
+            </div>
+
+            <div class="section">
+                <h3>Group Channels</h3>
+                <div style="display:flex; gap:5px; margin-bottom:10px;">
+                    <button id="create-group-btn" class="cyber-btn" style="flex:1;">NEW</button>
+                    <button id="join-group-btn-sidebar" class="cyber-btn" style="flex:1;">JOIN</button>
+                </div>
+                <ul id="group-list">
+                    <!-- Groups injected by JS -->
+                </ul>
+            </div>
+        </aside>
+
+        <!-- ── Chat Area ── -->
+        <main class="chat-area">
+            <header class="chat-header">
+                <button id="mobile-back-btn" class="cyber-btn"
+                    style="display:none; margin-right:10px; width:auto;">&lt; BACK</button>
+                <div style="flex:1;">
+                    <h2 id="chat-title">0TRACE — SECURE CHANNEL (AES-256-GCM)</h2>
+                    <span id="chat-status" class="status-indicator warning">NO E2E KEY — Select a contact to begin</span>
+                </div>
+            </header>
+
+            <div class="messages" id="messages-container">
+                <div class="msg system">Share your contact code with a peer to establish a secure encrypted link.</div>
+            </div>
+
+            <form class="input-area" id="chat-form">
+                <input type="text" id="chat-input" placeholder="Type a secure message..." autocomplete="off">
+                <button type="submit" id="send-btn" class="cyber-btn" style="width:auto;">SEND</button>
+            </form>
+        </main>
+    </div>
+
+    <!-- Group Modal -->
+    <div id="group-modal" class="modal hidden">
+        <div class="modal-content">
+            <h3 id="modal-title">SECURE GROUP LINK</h3>
+            <div id="group-name-container">
+                <input type="text" id="modal-input-1" class="cyber-input" placeholder="Group Name (optional)">
+            </div>
+            <input type="text" id="modal-input-2" class="cyber-input" placeholder="Group Secret Code (shared with members)">
+            <div class="modal-actions">
+                <button type="button" id="cancel-group-btn" class="cyber-btn warning">CANCEL</button>
+                <button type="button" id="confirm-group-btn" class="cyber-btn">CONNECT</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

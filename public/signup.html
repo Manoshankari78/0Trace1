@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>0TRACE | Create Account</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="background-aura"></div>
+
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="brand-logo" style="font-size:1.6rem; margin-bottom:20px;">0TRACE</div>
+            <h2>Create Account</h2>
+            <p>Secure, encrypted, zero-trace messaging.</p>
+
+            <form id="signup-form" class="auth-form">
+                <input type="text"  id="username" placeholder="Username (max 20 chars)" class="cyber-input" required maxlength="20" autocomplete="username">
+                <input type="email" id="email"    placeholder="Email Address"            class="cyber-input" required autocomplete="email">
+
+                <div class="password-field">
+                    <input type="password" id="password" placeholder="Password (min 6 chars)" class="cyber-input" required minlength="6" autocomplete="new-password">
+                    <span class="eye-icon" onclick="togglePassword('password')">👁</span>
+                </div>
+
+                <div class="password-field">
+                    <input type="password" id="confirm-password" placeholder="Confirm Password" class="cyber-input" required minlength="6" autocomplete="new-password">
+                    <span class="eye-icon" onclick="togglePassword('confirm-password')">👁</span>
+                </div>
+
+                <div id="error-box" class="error-msg"></div>
+
+                <button type="submit" id="submit-btn" class="cyber-btn" style="margin-top:6px;">CREATE ACCOUNT</button>
+            </form>
+
+            <div class="auth-link">
+                Already have an account? <a href="login.html">Sign In</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function togglePassword(id) {
+            const input = document.getElementById(id);
+            input.type = input.type === 'password' ? 'text' : 'password';
+        }
+
+        document.getElementById('signup-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const username        = document.getElementById('username').value.trim();
+            const email           = document.getElementById('email').value.trim();
+            const password        = document.getElementById('password').value;
+            const confirmPassword = document.getElementById('confirm-password').value;
+            const errorBox        = document.getElementById('error-box');
+            const submitBtn       = document.getElementById('submit-btn');
+
+            errorBox.style.display = 'none';
+
+            if (password !== confirmPassword) {
+                errorBox.innerText     = 'Passwords do not match!';
+                errorBox.style.display = 'block';
+                return;
+            }
+
+            submitBtn.innerText  = 'CREATING ACCOUNT...';
+            submitBtn.disabled   = true;
+
+            try {
+                const res  = await fetch('/api/auth/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, email, password })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    localStorage.setItem('0TRACE_VERIFY_EMAIL', email);
+                    window.location.href = 'verify.html';
+                } else {
+                    errorBox.innerText     = data.message || 'Registration failed.';
+                    errorBox.style.display = 'block';
+                    submitBtn.innerText    = 'CREATE ACCOUNT';
+                    submitBtn.disabled     = false;
+                }
+            } catch (err) {
+                errorBox.innerText     = 'Connection error. Is the server running?';
+                errorBox.style.display = 'block';
+                submitBtn.innerText    = 'CREATE ACCOUNT';
+                submitBtn.disabled     = false;
+            }
+        });
+    </script>
+</body>
+</html>
