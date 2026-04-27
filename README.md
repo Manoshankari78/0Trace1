@@ -177,46 +177,74 @@ This repository implements a secure messaging prototype with:
 
 ---
 
-## Setup Instructions
+## Setup & Installation Instructions
 
-1. Install Node dependencies:
+### **Prerequisites**
+- Node.js v16+ and npm
+- MongoDB (local or Atlas cloud)
+- Python 3.8+ (for client.py)
+- SMTP server credentials (or use dev mock)
+
+### **Backend Setup**
+
+1. **Install dependencies**:
    ```bash
    npm install
    ```
 
-2. Install Python dependencies (optional):
+2. **Configure environment** (create `.env`):
+   ```env
+   # MongoDB
+   MONGO_URI=mongodb://localhost:27017/0trace
+   
+   # JWT
+   JWT_SECRET=your_super_secret_key_here
+   JWT_EXPIRE=30d
+   
+   # Email (SMTP)
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=your-email@gmail.com
+   SMTP_PASS=your-app-password
+   
+   # Server
+   PORT=3000
+   NODE_ENV=development
+   ```
+
+3. **Start MongoDB**:
+   ```bash
+   mongod
+   ```
+
+4. **Run server**:
+   ```bash
+   npm start       # Production mode
+   npm run dev     # Development with auto-reload (nodemon)
+   ```
+
+   Server runs on `http://localhost:3000`
+
+### **Frontend Access**
+- Open browser to `http://localhost:3000`
+- Redirects to login page if not authenticated
+- Create account → verify OTP → login → access chat interface
+
+### **Python Client Setup**
+
+1. **Install dependencies**:
    ```bash
    pip install -r requirements.txt
    ```
 
-3. Create a `.env` file with values like:
-   ```env
-   MONGO_URI=mongodb://localhost:27017/0trace
-   JWT_SECRET=your_jwt_secret
-   JWT_EXPIRE=30d
-   CORS_ORIGIN=http://localhost:3000
-   SMTP_HOST=smtp.example.com
-   SMTP_PORT=587
-   SMTP_USER=you@example.com
-   SMTP_PASS=yourpassword
-   EMAIL_FROM="0TRACE <no-reply@example.com>"
-   ```
-
-4. Start the server:
+2. **Get JWT token** from web login, then connect:
    ```bash
-   npm start
-   ```
-
-5. Open `http://localhost:3000` in your browser.
-
-6. Run the Python demo client (optional):
-   ```bash
-   python client.py --token <JWT_TOKEN> --host localhost --port 3000
+   python client.py --token "eyJhbGc..." --host localhost --port 3000
    ```
 
 ---
 
-## Notes for College Review
+## 🎯 Project Highlights
 
 - This project demonstrates secure real-time chat using modern cryptography.
 - Client-side encryption means the server only ever sees ciphertext.
@@ -224,3 +252,12 @@ This repository implements a secure messaging prototype with:
 - The main future improvement is adding frontend history replay and session restoration.
 
 For a review summary, also see the separate `Workflow` file included in the repository.
+
+---
+## Contact & Support
+
+For questions or issues, please refer to the inline code documentation or open an issue in the repository.
+
+**Author**: 0TRACE Development Team  
+**Version**: 1.0.0  
+**Last Updated**: April 2026
