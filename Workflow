@@ -1,0 +1,85 @@
+0TRACE — Workflow (Overall Project Flow)
+
+Project goal:
+Build a real-time encrypted chat prototype with WebSocket transport, AES-256-GCM message encryption, and derived session/group keys.
+
+1. User authentication and token issuance
+----------------------------------------
+- Users sign up with username, email, and password.
+- Server generates a 6-digit OTP and saves a pending user record in MongoDB.
+- User verifies email with OTP; server moves the record into the User collection.
+- On login, server validates credentials and returns a JWT token.
+- The browser stores the JWT in localStorage and uses it to authenticate the WebSocket connection.
+
+2. WebSocket connection and session state
+----------------------------------------
+- Browser connects to the server using WebSocket: `ws://host?token=...`.
+- Server validates the JWT and creates a local session record for that connection.
+- Server assigns a unique sessionId to the connected client.
+- The server stores the client's public ECDH key and username in memory for the duration of the connection.
+
+3. End-to-end key agreement for direct chat
+-------------------------------------------
+- The browser generates an ECDH P-256 key pair using the Web Crypto API.
+- The client sends its public key to the server with `announce_key`.
+- To start a direct chat, one user sends a `rendezvous_request` with a shared room code.
+- The server matches two clients who use the same code and shares their public keys.
+- Each client derives the same AES-256 key from ECDH using their private key and the peer's public key.
+
+4. Secure direct messaging
+--------------------------
+- A direct message is encrypted in the browser with AES-256-GCM.
+- A new random IV is generated for each message.
+- Encrypted payload and IV are sent to the server in a `direct_message` event.
+- The server forwards the ciphertext blindly to the target peer.
+- The peer decrypts the payload with the shared AES key.
+- The server also stores message ciphertext and metadata in MongoDB for debugging/history.
+
+5. Encrypted group messaging
+----------------------------
+- Group channels are created or joined by entering a shared group code.
+- The browser derives a deterministic AES-256 key by hashing the group code with SHA-256.
+- The client sends `join_group_channel` to the server to subscribe to that group.
+- The server tracks active subscribers in a `groupChannels` map.
+- When a member sends `group_message`, the server broadcasts ciphertext to all other group members.
+- Group members decrypt messages with the shared group AES key.
+- Group metadata is persisted in MongoDB through the Group model.
+
+6. Data storage and persistence
+--------------------------------
+- Users are stored in the User collection.
+- Pending verification records are stored in the PendingUser collection.
+- Group metadata is stored in the Group collection.
+- Encrypted messages are stored in the Message collection.
+- Message records are stored with `type`, `sender`, `target`, `ciphertext`, `iv`, and `timestamp`.
+
+7. Current client behavior and limitation
+-----------------------------------------
+- The frontend now persists chat history and group membership state in localStorage for the same browser.
+- After logout and re-login or refresh, the client can restore local chat state in the same browser.
+- The server still stores encrypted history, but the UI does not yet fetch or replay server-side history on a different browser or after local data is cleared.
+
+8. Security model summary
+-------------------------
+- The server acts as a blind relay for encrypted messages.
+- Message confidentiality is preserved because the server cannot decrypt AES-GCM ciphertext.
+- Direct chat keys are derived from client-side ECDH key agreement.
+- Group chat uses a shared secret derived from a group code.
+- JWT ensures only authenticated users can connect to the WebSocket endpoint.
+
+Key crypto components:
+- ECDH P-256 for session key agreement.
+- AES-256-GCM for message encryption and authentication.
+- SHA-256 for deterministic group key derivation.
+
+9. Example flow with three users
+--------------------------------
+- Alice registers and verifies her account, then logs in and opens 0TRACE in her browser.
+- Bob registers, verifies, logs in, and connects with Alice using a shared rendezvous code.
+  - They exchange public keys via the server and establish an AES-256-GCM direct channel.
+  - Alice sends an encrypted message to Bob; Bob decrypts it locally.
+- Carol registers, verifies, logs in, and joins a group channel using a shared group secret code.
+  - Carol derives the same AES-256 group key and the server subscribes her to the group.
+  - When Alice or Bob sends a group message, Carol receives the encrypted payload and decrypts it locally.
+- If Alice refreshes her browser, her local group membership and saved message history are restored from `localStorage`.
+- If Carol logs in from a different browser, the client does not yet automatically replay server-side encrypted history.

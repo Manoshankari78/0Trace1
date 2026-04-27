@@ -30,10 +30,16 @@ const PendingUserSchema = new mongoose.Schema({
     expiresAt: {
         type: Date,
         required: true,
-        default: () => new Date(Date.now() + 10 * 60 * 1000),
-        index: { expires: '10m' } // MongoDB TTL auto-delete
+        // BUG FIX #7: Removed the inline TTL index definition — it was non-standard
+        // Mongoose does NOT support `index: { expires: ... }` inside field options.
+        // The correct TTL index is defined below using PendingUserSchema.index()
+        default: () => new Date(Date.now() + 10 * 60 * 1000)
     }
 });
+
+// BUG FIX #7 (continued): Correct Mongoose TTL index syntax
+// expireAfterSeconds: 0 means MongoDB checks the `expiresAt` date field itself
+PendingUserSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 // Hash password before saving to PendingUser
 PendingUserSchema.pre('save', async function (next) {

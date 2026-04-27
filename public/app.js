@@ -119,6 +119,8 @@ async function initCrypto() {
 
         // Export public key as JWK to share with peers via server
         const pubKeyJwk = await window.crypto.subtle.exportKey('jwk', myKeyPair.publicKey);
+        uiInfo.innerText = 'Crypto active. Restoring local state...';
+        await loadLocalState();
         uiInfo.innerText = 'Crypto active. Connecting...';
         connectWebSocket(pubKeyJwk);
     } catch (err) {
@@ -165,6 +167,9 @@ function connectWebSocket(pubKeyJwk) {
                     publicKey: pubKeyJwk,
                     username: myUsername
                 }));
+
+                // Rejoin any groups restored from local state
+                restoreGroups();
                 break;
 
             // A peer has joined our rendezvous code — derive shared AES key
@@ -225,10 +230,10 @@ function connectWebSocket(pubKeyJwk) {
                     try {
                         const plaintextBytes = await decryptMessage(data.ciphertext, data.iv, peer.derivedKey);
                         const plaintext = new TextDecoder().decode(plaintextBytes);
-                        handleIncomingMessage('peer', data.fromSessionId, peer.username, plaintext);
+                        handleIncomingMessage('peer', peer.username, peer.username, plaintext);
                     } catch (e) {
                         console.error('Decryption failed:', e);
-                        handleIncomingMessage('peer', data.fromSessionId, peer.username || 'Unknown', '[DECRYPTION FAILED]');
+                        handleIncomingMessage('peer', peer.username, peer.username || 'Unknown', '[DECRYPTION FAILED]');
                     }
                 }
                 break;
@@ -317,6 +322,97 @@ function base64ToArrayBuffer(base64) {
     return bytes.buffer;
 }
 
+async function deriveGroupKey(code) {
+    const encoder    = new TextEncoder();
+    const hashBuffer = await window.crypto.subtle.digest('SHA-256', encoder.encode(code));
+    return window.crypto.subtle.importKey(
+        'raw',
+        hashBuffer,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+    );
+}
+
+function getPeerByUsername(username) {
+    for (const [sessionId, peer] of peers.entries()) {
+        if (peer.username === username) {
+            return { ...peer, sessionId };
+        }
+    }
+    return null;
+}
+
+async function loadLocalState() {
+    const savedGroups = localStorage.getItem('0TRACE_GROUPS');
+    if (savedGroups) {
+        try {
+            const parsed = JSON.parse(savedGroups);
+            for (const item of parsed) {
+                if (!groups.has(item.groupId) && item.groupId) {
+                    const groupKey = await deriveGroupKey(item.groupId);
+                    groups.set(item.groupId, { name: item.name || `Group: ${item.groupId}`, groupKey });
+                }
+            }
+            updateGroupList();
+        } catch (e) {
+            console.error('Failed to restore groups from localStorage:', e);
+        }
+    }
+
+    const savedHistory = localStorage.getItem('0TRACE_HISTORY');
+    if (savedHistory) {
+        try {
+            const parsedHistory = JSON.parse(savedHistory);
+            for (const [chatId, entries] of Object.entries(parsedHistory)) {
+                const deduped = [];
+                for (const entry of entries) {
+                    const last = deduped[deduped.length - 1];
+                    if (!last || last.sender !== entry.sender || last.text !== entry.text || last.isOwn !== entry.isOwn || last.isSystem !== entry.isSystem) {
+                        deduped.push(entry);
+                    }
+                }
+                messageHistories.set(chatId, deduped);
+            }
+        } catch (e) {
+            console.error('Failed to restore message history from localStorage:', e);
+        }
+    }
+}
+
+function persistLocalState() {
+    try {
+        const groupsArray = Array.from(groups.entries()).map(([groupId, group]) => ({ groupId, name: group.name }));
+        localStorage.setItem('0TRACE_GROUPS', JSON.stringify(groupsArray));
+
+        const historyObj = {};
+        for (const [chatId, entries] of messageHistories.entries()) {
+            historyObj[chatId] = entries;
+        }
+        localStorage.setItem('0TRACE_HISTORY', JSON.stringify(historyObj));
+    } catch (e) {
+        console.error('Failed to save local state:', e);
+    }
+}
+
+function restoreGroups() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    for (const [groupId, group] of groups.entries()) {
+        ws.send(JSON.stringify({
+            type: 'join_group_channel',
+            groupId,
+            groupName: group.name
+        }));
+    }
+    updateGroupList();
+
+    if (currentChatContext.type === 'global' && groups.size > 0) {
+        const firstGroupId = groups.keys().next().value;
+        selectGroup(firstGroupId);
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // GROUP LOGIC
 // ═══════════════════════════════════════════════════════════════════
@@ -381,8 +477,15 @@ confirmGroupBtn.addEventListener('click', async () => {
 
         groups.set(code, { name: nameStr, groupKey });
 
+        // Persist group membership locally so UI can restore it
+        persistLocalState();
+
         // Tell server to route this group channel to us
-        ws.send(JSON.stringify({ type: 'join_group_channel', groupId: code }));
+        ws.send(JSON.stringify({
+            type: 'join_group_channel',
+            groupId: code,
+            groupName: groupModalMode === 'create' ? nameStr : undefined
+        }));
 
         updateGroupList();
         selectGroup(code);
@@ -418,7 +521,7 @@ async function handleGroupMessage(data) {
 function handleIncomingMessage(type, id, sender, text) {
     const isActive = currentChatContext.type === type && currentChatContext.id === id;
     if (isActive) {
-        appendMsg(sender, text, false);
+        appendMsg(sender, text, false, true);
     } else {
         incrementUnread(id);
     }
@@ -431,6 +534,7 @@ function storeMessage(chatId, msgObj) {
         ...msgObj,
         timestamp: new Date().toLocaleTimeString()
     });
+    persistLocalState();
 }
 
 function incrementUnread(id) {
@@ -465,8 +569,8 @@ chatForm.addEventListener('submit', async (e) => {
     }
 
     if (currentChatContext.type === 'peer') {
-        const peer = peers.get(currentChatContext.id);
-        if (!peer || !peer.derivedKey) {
+        const peer = getPeerByUsername(currentChatContext.id);
+        if (!peer || !peer.derivedKey || !peer.sessionId) {
             systemMsg('[ERROR] No secure key for this peer.', true);
             return;
         }
@@ -474,11 +578,10 @@ chatForm.addEventListener('submit', async (e) => {
         const enc = await encryptMessage(text, peer.derivedKey);
         ws.send(JSON.stringify({
             type: 'direct_message',
-            targetSessionId: currentChatContext.id,
+            targetSessionId: peer.sessionId,
             ciphertext: enc.ciphertext,
             iv: enc.iv
         }));
-        storeMessage(currentChatContext.id, { sender: myUsername, text, isOwn: true });
     }
 
     else if (currentChatContext.type === 'group') {
@@ -495,7 +598,6 @@ chatForm.addEventListener('submit', async (e) => {
             ciphertext: enc.ciphertext,
             iv: enc.iv
         }));
-        storeMessage(currentChatContext.id, { sender: myUsername, text, isOwn: true });
     }
 });
 
@@ -533,7 +635,7 @@ function updateUserList() {
         nameEl.innerText = peer.username;
         li.appendChild(nameEl);
 
-        const unread = unreadCounts.get(sessionId) || 0;
+        const unread = unreadCounts.get(peer.username) || 0;
         if (unread > 0) {
             const badge = document.createElement('span');
             badge.className = 'notif-badge';
@@ -542,7 +644,7 @@ function updateUserList() {
         }
 
         li.onclick = () => selectPeer(sessionId);
-        if (currentChatContext.type === 'peer' && currentChatContext.id === sessionId) {
+        if (currentChatContext.type === 'peer' && currentChatContext.id === peer.username) {
             li.classList.add('active');
         }
         userList.appendChild(li);
@@ -591,13 +693,13 @@ function selectPeer(sessionId) {
     document.body.classList.remove('mobile-view-menu');
     document.body.classList.add('mobile-view-chat');
 
-    currentChatContext = { type: 'peer', id: sessionId };
+    currentChatContext = { type: 'peer', id: peer.username };
     chatTitle.innerText  = `🔒 ${peer.username}`;
     chatStatus.innerText = 'AES-256-GCM SECURED';
     chatStatus.className = 'status-indicator secure';
 
-    unreadCounts.set(sessionId, 0);
-    renderHistory(sessionId);
+    unreadCounts.set(peer.username, 0);
+    renderHistory(peer.username);
     systemMsg(`Secure channel open with ${peer.username}. ECDH handshake verified.`, false, true);
     updateUserList();
     updateGroupList();

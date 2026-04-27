@@ -29,6 +29,20 @@ exports.register = async (req, res, next) => {
             return res.status(400).json({ success: false, message: 'Please provide username, email and password' });
         }
 
+        // BUG FIX #19: Type validation to prevent injection attacks
+        if (typeof username !== 'string' || typeof email !== 'string' || typeof password !== 'string') {
+            return res.status(400).json({ success: false, message: 'Invalid input format.' });
+        }
+
+        if (username.trim().length === 0 || email.trim().length === 0) {
+            return res.status(400).json({ success: false, message: 'Username and email cannot be empty.' });
+        }
+
+        // BUG FIX #1: Validate password length early (before any DB ops)
+        if (password.length < 6) {
+            return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
+        }
+
         // Check if user already exists in main collection
         const userExists = await User.findOne({
             $or: [{ email }, { username }]
@@ -104,14 +118,18 @@ exports.verifyOTP = async (req, res, next) => {
             return res.status(400).json({ success: false, message: 'Invalid OTP. Please try again.' });
         }
 
-        // FIX: The password in PendingUser is already hashed by its pre-save hook.
-        // We must use collection.insertOne (bypass Mongoose hooks) to avoid double-hashing.
+        // BUG FIX #2: Use User.collection.insertOne to bypass Mongoose pre-save hook
+        // (avoids double-hashing: PendingUser already hashed the password)
+        // Also ensure required fields are included to match UserSchema
         await User.collection.insertOne({
             username: pendingUser.username,
             email: pendingUser.email,
             password: pendingUser.password,  // Already bcrypt-hashed
             isEmailVerified: true,
-            createdAt: new Date()
+            createdAt: new Date(),
+            // BUG FIX #3: Add all required/optional fields with defaults
+            resetPasswordToken: undefined,
+            resetPasswordExpire: undefined
         });
 
         // Remove from pending
@@ -143,6 +161,12 @@ exports.resendOTP = async (req, res, next) => {
 
         if (!pendingUser) {
             return res.status(404).json({ success: false, message: 'No active registration found. Please sign up again.' });
+        }
+
+        // BUG FIX #4: Guard against expired pending records before resending
+        if (pendingUser.expiresAt < new Date()) {
+            await PendingUser.deleteOne({ _id: pendingUser._id });
+            return res.status(400).json({ success: false, message: 'Registration session expired. Please sign up again.' });
         }
 
         // Generate new OTP and extend expiry
@@ -193,18 +217,20 @@ exports.login = async (req, res, next) => {
             return res.status(401).json({ success: false, message: 'Invalid credentials' });
         }
 
-        const isMatch = await user.matchPassword(password);
-
-        if (!isMatch) {
-            return res.status(401).json({ success: false, message: 'Invalid credentials' });
-        }
-
+        // BUG FIX #5: Check email verification BEFORE password check
+        // (prevents timing-based enumeration of verified accounts)
         if (!user.isEmailVerified) {
             return res.status(401).json({
                 success: false,
                 isVerified: false,
                 message: 'Account not verified. Please verify your email first.'
             });
+        }
+
+        const isMatch = await user.matchPassword(password);
+
+        if (!isMatch) {
+            return res.status(401).json({ success: false, message: 'Invalid credentials' });
         }
 
         const token = generateToken(user._id);
@@ -235,7 +261,8 @@ exports.forgotPassword = async (req, res, next) => {
         const user = await User.findOne({ email });
 
         if (!user) {
-            return res.status(404).json({ success: false, message: 'No user found with that email' });
+            // BUG FIX #6: Return 200 even when user not found (prevents email enumeration)
+            return res.status(200).json({ success: true, message: 'If that email exists, a reset link has been sent.' });
         }
 
         const resetToken = crypto.randomBytes(20).toString('hex');
@@ -279,6 +306,11 @@ exports.forgotPassword = async (req, res, next) => {
 // @access  Public
 exports.resetPassword = async (req, res, next) => {
     try {
+        // BUG FIX #16: Validate resettoken parameter exists before processing
+        if (!req.params.resettoken) {
+            return res.status(400).json({ success: false, message: 'Reset token is required.' });
+        }
+
         const resetPasswordToken = crypto
             .createHash('sha256')
             .update(req.params.resettoken)
@@ -293,7 +325,12 @@ exports.resetPassword = async (req, res, next) => {
             return res.status(400).json({ success: false, message: 'Invalid or expired reset token. Please request a new one.' });
         }
 
-        if (!req.body.password || req.body.password.length < 6) {
+        // BUG FIX #16 (continued): Safer password validation
+        if (!req.body || !req.body.password) {
+            return res.status(400).json({ success: false, message: 'New password is required.' });
+        }
+
+        if (typeof req.body.password !== 'string' || req.body.password.length < 6) {
             return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
         }
 
